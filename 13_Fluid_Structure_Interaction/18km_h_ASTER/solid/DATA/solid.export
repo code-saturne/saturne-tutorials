@@ -1,0 +1,11 @@
+P time_limit 12000
+P memory_limit 3024
+P ncpus 1
+P mpi_nbcpu 1
+P mpi_nbnoeud 1
+
+F comm solid.py D 1
+F mmed solid.mmed D 20
+F mess solid_output.txt R 6
+F libr depl_DZ.txt R 27
+F rmed results.rmed R 80

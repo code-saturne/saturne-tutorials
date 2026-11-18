@@ -3,6 +3,7 @@
   <repository/>
   <study label="13_Fluid_Structure_Interaction" status="on">
     <case label="18km_h" id="0" compute="on" post="on" status="on" run_id="18km_h"/>
-    <case label="180km_h" id="1" compute="on" post="on" status="on"/>
+    <case label="180km_h" id="1" compute="on" post="on" status="on" run_id="180km_h"/>
+    <case label="18km_h_ASTER" id="2" compute="on" post="on" status="on" run_id="18km_h_ASTER" tags="aster"/>
   </study>
 </studymanager>
