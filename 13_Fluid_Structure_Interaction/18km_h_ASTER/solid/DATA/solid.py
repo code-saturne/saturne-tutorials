@@ -106,7 +106,7 @@ init_acce = CREA_CHAMP(
     AFFE=_F(TOUT="OUI", NOM_CMP=("DX", "DY", "DZ"), VALE=(0.0, 0.0, 0.0)),
 )
 
-list_arch = DEFI_LIST_REEL(DEBUT=0, INTERVALLE=_F(JUSQU_A=100, PAS=0.05))
+list_arch = DEFI_LIST_REEL(DEBUT=0, INTERVALLE=_F(JUSQU_A=10000, PAS=0.05))
 
 ################################################################################
 # define one iteration
@@ -126,7 +126,60 @@ class MechanicalSolver:
         """cpl_meca (ExternalCoupling): coupler."""
 
         self.cpl = cpl_meca
-        self.result = None
+        self.result = self._result_tmp = None
+
+    def postprocessing_step(self, current_time, delta_t):
+        """postprocessing: save only time steps in list_arch.
+
+        Arguments:
+            current_time (float): Current time.
+            delta_t (float): Time step.
+        """
+        values = list_arch.getValues()
+        crit = "ABSOLU"
+        prec = 1e-6
+
+        if self.result is None:
+            # first step - create result
+            self.result = CA.NonLinearResult()
+            self.result.allocate(len(values))
+
+            self.result.setModel(self._result_tmp.getModel(0), 0)
+            self.result.setMaterialField(self._result_tmp.getMaterialField(0), 0)
+            self.result.setElementaryCharacteristics(
+                self._result_tmp.getElementaryCharacteristics(0), 0
+            )
+            self.result.setListOfLoads(self._result_tmp.getListOfLoads(0), 0)
+
+            for field in self._result_tmp.getFieldsNames():
+                self.result.setField(self._result_tmp.getField(field, 0), field, 0)
+
+            # store time
+            for i, time in enumerate(values):
+                self.result.setTime(time, i)
+
+        if any(math.isclose(time, current_time, abs_tol=prec) for time in values):
+            last_idx = self._result_tmp.getLastIndex()
+            curr_idx = self.result.getIndexFromParameter(
+                "INST", current_time, crit, prec
+            )
+            assert curr_idx >= 0
+
+            self.result.setModel(self._result_tmp.getModel(last_idx), curr_idx)
+            self.result.setMaterialField(
+                self._result_tmp.getMaterialField(last_idx), curr_idx
+            )
+            self.result.setElementaryCharacteristics(
+                self._result_tmp.getElementaryCharacteristics(last_idx), curr_idx
+            )
+            self.result.setListOfLoads(
+                self._result_tmp.getListOfLoads(last_idx), curr_idx
+            )
+
+            for field in self._result_tmp.getFieldsNames():
+                self.result.setField(
+                    self._result_tmp.getField(field, last_idx), field, curr_idx
+                )
 
     def run_iteration(self, i_iter, current_time, delta_t):
         """Execute one iteration.
@@ -137,21 +190,19 @@ class MechanicalSolver:
             delta_t (float): Time step.
         """
 
+        previous_time = current_time - delta_t
+
         fluid = self.cpl.import_fluidLoad(model, current_time)
 
         fluid_forces = AFFE_CHAR_MECA(MODELE=model, EVOL_CHAR=fluid)
 
         opts = {}
-        if self.result:
-            opts["reuse"] = self.result
-            opts["RESULTAT"] = self.result
-            opts["ETAT_INIT"] = _F(EVOL_NOLI=self.result)
+        if self._result_tmp:
+            opts["ETAT_INIT"] = _F(EVOL_NOLI=self._result_tmp, INST=previous_time)
         else:
             opts["ETAT_INIT"] = _F(DEPL=init_depl, VITE=init_vite, ACCE=init_acce)
 
-        previous_time = current_time - delta_t
-
-        self.result = DYNA_NON_LINE(
+        self._result_tmp = DYNA_NON_LINE(
             MODELE=model,
             CHAM_MATER=fieldmat,
             CARA_ELEM=carael,
@@ -167,16 +218,14 @@ class MechanicalSolver:
             SCHEMA_TEMPS=_F(FORMULATION="DEPLACEMENT", SCHEMA="NEWMARK"),
             CONVERGENCE=_F(
                 RESI_GLOB_RELA=1e-6,
-                ITER_GLOB_MAXI=40,
             ),
-            ARCHIVAGE=_F(LIST_INST=list_arch),
             **opts,
         )
 
-        displ = self.result.getField("DEPL", self.result.getLastIndex())
+        displ = self._result_tmp.getField("DEPL", self._result_tmp.getLastIndex())
         self.cpl.export_displacement(displ)
 
-        velocity = self.result.getField("VITE", self.result.getLastIndex())
+        velocity = self._result_tmp.getField("VITE", self._result_tmp.getLastIndex())
         self.cpl.export_velocity(velocity)
 
 
